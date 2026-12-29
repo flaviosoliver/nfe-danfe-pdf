@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import PDFDocument from 'pdfkit';
 import { gerarPDF } from '../src';
+import { cleanInfoComplementar } from '../src/domain/use-cases/utils/clean-html-entities';
+import { formatNumber } from '../src/domain/use-cases/utils/format-number';
 import type { OpcoesPDF } from '../src/types';
 import { CHAVE, montarXml, PROTOCOLO, textoLongo } from './helpers/xml';
 
-type Escrita = { pagina: number; texto: string; x: number; y: number; largura?: number; quebrouPagina: boolean };
+type Escrita = { pagina: number; texto: string; x: number; y: number; largura?: number; fim: number; quebrouPagina: boolean };
 
 /** Gera o PDF registrando cada texto escrito (o PDF em si só guarda índices de glifos) */
 async function gerar(xml: string, opcoes?: OpcoesPDF): Promise<{ paginas: number; escritas: Escrita[] }> {
@@ -24,6 +27,7 @@ async function gerar(xml: string, opcoes?: OpcoesPDF): Promise<{ paginas: number
       x,
       y,
       largura: opcoesTexto?.width,
+      fim: this.y,
       quebrouPagina: this.page !== antes
     });
     return retorno;
@@ -330,4 +334,393 @@ describe('XML que não é NF-e/NFC-e', () => {
       });
     });
   }
+});
+
+const LOGO = path.join(__dirname, 'arquivos', 'logo.png');
+const porPagina = (escritas: Escrita[], pagina: number) => tudo(escritas.filter((e) => e.pagina === pagina));
+
+/** Registra onde cada imagem foi desenhada enquanto o PDF é gerado */
+async function gerarComImagens(xml: string, opcoes?: OpcoesPDF) {
+  const prototipo = PDFDocument.prototype as any;
+  const original = prototipo.image;
+  const imagens: { origem: unknown; y: number; altura: number }[] = [];
+  prototipo.image = function (this: any, origem: unknown, x: number, y: number, opcoesImagem?: { fit?: number[] }) {
+    imagens.push({ origem, y, altura: opcoesImagem?.fit?.[1] ?? 0 });
+    return original.call(this, origem, x, y, opcoesImagem);
+  };
+  try {
+    return { ...(await gerar(xml, opcoes)), imagens };
+  } finally {
+    prototipo.image = original;
+  }
+}
+
+describe('campos numéricos ausentes', () => {
+  it('PIS, COFINS e cobrança incompleta não imprimem NaN nem undefined', async () => {
+    const cobr = '<cobr><fat><vOrig>10.00</vOrig></fat><dup><vDup>10.00</vDup></dup></cobr>';
+    const texto = tudo((await gerar(montarXml({ pag: cobr }))).escritas);
+
+    assert.match(texto, /VALOR DO PIS/);
+    assert.doesNotMatch(texto, /NaN|undefined/);
+  });
+});
+
+describe('nota denegada e cancelada', () => {
+  for (const modelo of ['55', '65'] as const) {
+    for (const cStat of ['110', '205', '301', '302', '303']) {
+      it(`modelo ${modelo}: cStat ${cStat} marca como denegada`, async () => {
+        const texto = tudo((await gerar(montarXml({ modelo, cStat }))).escritas);
+
+        assert.match(texto, /DENEGADA/);
+        assert.match(texto, /USO DENEGADO - SEM VALOR FISCAL/);
+        assert.match(texto, /Protocolo de Denegação|PROTOCOLO DE DENEGAÇÃO DE USO/i);
+        assert.doesNotMatch(texto, /Protocolo de Autorização|PROTOCOLO DE AUTORIZAÇÃO/i);
+      });
+    }
+
+    for (const cStat of ['101', '151']) {
+      it(`modelo ${modelo}: cStat ${cStat} marca como cancelada sem a opção`, async () => {
+        const { paginas, escritas } = await gerar(montarXml({ modelo, cStat, itens: modelo === '55' ? 120 : 2 }));
+
+        for (let pagina = 1; pagina <= paginas; pagina++) {
+          assert.match(porPagina(escritas, pagina), /CANCELADA/, `página ${pagina}`);
+        }
+      });
+    }
+
+    it(`modelo ${modelo}: opção cancelada`, async () => {
+      assert.match(tudo((await gerar(montarXml({ modelo }), { cancelada: true })).escritas), /CANCELADA/);
+    });
+
+    it(`modelo ${modelo}: nota autorizada não recebe marca`, async () => {
+      assert.doesNotMatch(tudo((await gerar(montarXml({ modelo }))).escritas), /CANCELADA|DENEGAD/);
+    });
+  }
+});
+
+describe('NFC-e com logo e rodapé', () => {
+  it('logo no topo e rodapé abaixo do QR Code', async () => {
+    const opcoes = { pathLogo: LOGO, textoRodape: 'RODAPE DE TESTE' };
+    const { escritas, imagens } = await gerarComImagens(montarXml({ modelo: '65', qrCode: true }), opcoes);
+    const [logo, qr] = imagens;
+
+    assert.equal(imagens.length, 2);
+    assert.equal(logo!.origem, LOGO);
+    assert.ok(escritas[0]!.y >= logo!.y + logo!.altura, 'texto sobre o logo');
+    assert.ok(escritas.find((e) => e.texto === opcoes.textoRodape)!.y >= qr!.y + qr!.altura, 'rodapé sobre o QR Code');
+  });
+});
+
+describe('informações complementares com < e >', () => {
+  it('só as tags HTML conhecidas são removidas', () => {
+    assert.equal(
+      cleanInfoComplementar('peso &lt; 10 e &gt; 5 &lt;PEDIDO 123&gt; &lt;a definir&gt;'),
+      'peso < 10 e > 5 <PEDIDO 123> <a definir>'
+    );
+    assert.equal(cleanInfoComplementar('um&lt;br/&gt;dois &lt;P class="x"&gt;&lt;b&gt;tres&lt;/b&gt;&lt;/p&gt;'), 'um dois tres');
+  });
+
+  it('o texto aparece no DANFE', async () => {
+    const infAdic = '<infAdic><infCpl>peso &lt; 10 e &gt; 5 &lt;PEDIDO 123&gt;</infCpl></infAdic>';
+    const texto = tudo((await gerar(montarXml({ infAdic }))).escritas);
+
+    assert.match(texto, /peso < 10 e > 5 <PEDIDO 123>/);
+  });
+});
+
+// Descrições dos itens: coluna de 178 de largura, sem o título da tabela
+const descricoes = (escritas: Escrita[]) => escritas.filter((e) => e.largura === 178 && !e.texto.startsWith('DESCRIÇÃO'));
+const secao = (escritas: Escrita[], titulo: string) => escritas.find((e) => e.pagina === 1 && e.texto === titulo)!;
+
+describe('quadro de ISSQN', () => {
+  for (const itens of [1, 120]) {
+    it(`${itens} item(ns): fica entre a tabela e os dados adicionais`, async () => {
+      const infAdic = `<infAdic><infCpl>${textoLongo(1500)}</infCpl></infAdic>`;
+      const { paginas, escritas } = await gerar(montarXml({ itens, issqn: true, infAdic }));
+      const issqn = secao(escritas, 'CÁLCULO DO ISSQN');
+      const itensDaFolha1 = descricoes(escritas).filter((e) => e.pagina === 1);
+
+      conferirLayout(paginas, escritas);
+      assert.ok(secao(escritas, 'DADOS DOS PRODUTOS / SERVIÇOS').y < issqn.y);
+      assert.ok(issqn.y + 28 <= secao(escritas, 'DADOS ADICIONAIS').y);
+      assert.ok(itensDaFolha1.length > 0);
+      assert.ok(Math.max(...itensDaFolha1.map((e) => e.fim)) <= issqn.y);
+      assert.equal(descricoes(escritas).length, itens);
+    });
+  }
+});
+
+describe('descrição de item muito longa', () => {
+  for (const tamanho of [3000, 12000, 30000]) {
+    for (const issqn of [false, true]) {
+      it(`infAdProd de ${tamanho} caracteres${issqn ? ' com ISSQN' : ''}`, async () => {
+        const infAdProd = textoLongo(tamanho, 'DESC');
+        const { paginas, escritas } = await gerar(montarXml({ itens: 3, issqn, infAdProd }));
+        const limiteDaFolha1 = secao(escritas, issqn ? 'CÁLCULO DO ISSQN' : 'DADOS ADICIONAIS').y;
+
+        conferirLayout(paginas, escritas);
+        for (const linha of descricoes(escritas)) {
+          assert.ok(linha.fim <= (linha.pagina === 1 ? limiteDaFolha1 : 825), `descrição termina em y=${linha.fim}`);
+        }
+        const texto = descricoes(escritas)
+          .map((e) => e.texto)
+          .join(' ');
+        assert.equal(semEspacos(texto), semEspacos(`PRODUTO FICTICIO 1 ${infAdProd} PRODUTO FICTICIO 2 PRODUTO FICTICIO 3`));
+      });
+    }
+  }
+});
+
+describe('grupos obrigatórios ausentes', () => {
+  const sem = (xml: string, tag: string) => xml.replace(new RegExp(`<${tag}>[\\s\\S]*</${tag}>`), '');
+
+  for (const tag of ['dest', 'transp', 'ICMSTot']) {
+    it(`NF-e sem <${tag}>`, async () => {
+      await assert.rejects(gerarPDF(sem(montarXml(), tag)), (erro: Error) => {
+        assert.match(erro.message, /^XML inválido: grupo obrigatório ausente/);
+        assert.ok(erro.message.includes(`<${tag}>`));
+        return true;
+      });
+    });
+  }
+
+  it('NF-e sem <total>', async () => {
+    await assert.rejects(gerarPDF(sem(montarXml(), 'total')), /XML inválido: grupo obrigatório ausente/);
+  });
+
+  it('NFC-e sem <dest> e sem <transp> é aceita', async () => {
+    const xml = sem(sem(montarXml({ modelo: '65' }), 'dest'), 'transp');
+
+    assert.match(tudo((await gerar(xml)).escritas), /CONSUMIDOR NAO IDENTIFICADO/);
+  });
+});
+
+/** Base de cada linha horizontal de ponta a ponta, por folha */
+async function linhasHorizontais(xml: string): Promise<{ pagina: number; y: number }[]> {
+  const prototipo = PDFDocument.prototype as any;
+  const { moveTo, lineTo } = prototipo;
+  const folhas: unknown[] = [];
+  const linhas: { pagina: number; y: number }[] = [];
+  let inicio = [0, 0];
+  prototipo.moveTo = function (this: any, x: number, y: number) {
+    inicio = [x, y];
+    return moveTo.call(this, x, y);
+  };
+  prototipo.lineTo = function (this: any, x: number, y: number) {
+    if (!folhas.includes(this.page)) folhas.push(this.page);
+    if (inicio[1] === y && x - inicio[0]! > 500) linhas.push({ pagina: folhas.indexOf(this.page) + 1, y });
+    return lineTo.call(this, x, y);
+  };
+  try {
+    await gerar(xml);
+    return linhas;
+  } finally {
+    prototipo.moveTo = moveTo;
+    prototipo.lineTo = lineTo;
+  }
+}
+
+describe('NFC-e com valores ausentes', () => {
+  const xml = montarXml({ modelo: '65', itens: 2 });
+  const rotulos = /^(PRODUTO FICTICIO \d|Valor Total|Desconto|Adicional.*|Valor a Pagar|FORMA DE PAGAMENTO|Dinheiro|TROCO)$/;
+  const posicoes = async (entrada: string) =>
+    (await gerar(entrada)).escritas.filter((e) => rotulos.test(e.texto)).map((e) => `${e.texto}@${e.y.toFixed(1)}`);
+
+  for (const [nome, regex] of [
+    ['item sem vProd', /<vProd>10.00<\/vProd>(?=<\/prod>)/g],
+    ['totais sem vDesc e vFrete', /<(vDesc|vFrete)>0.00<\/\1>/g],
+    ['totais sem vProd e vNF', /<vNF>10.00<\/vNF>|<vProd>10.00<\/vProd>(?=<vFrete>)/g]
+  ] as const) {
+    it(`${nome}: as linhas não se sobrepõem`, async () => {
+      assert.notEqual(xml.replace(regex, ''), xml);
+      assert.deepEqual(await posicoes(xml.replace(regex, '')), await posicoes(xml));
+    });
+  }
+});
+
+describe("marca d'água e QR Code na NFC-e", () => {
+  it('nenhuma marca cruza o QR Code e a folha dele continua marcada', async () => {
+    for (let itens = 1; itens <= 150; itens += 3) {
+      const xml = montarXml({ modelo: '65', itens, qrCode: true, cStat: '302' });
+      const { escritas, imagens } = await gerarComImagens(xml, { cancelada: true });
+      const qr = imagens[0]!;
+      const paginaDoQr = escritas.find((e) => e.texto.startsWith('NFC-e Série'))!.pagina;
+      const marcas = escritas.filter((e) => ['CANCELADA', 'DENEGADA', 'SEM VALOR FISCAL'].includes(e.texto) && e.largura === 201);
+      // As marcas d'água são escritas depois de todo o conteúdo
+      const dagua = marcas.slice(marcas.findIndex((e) => e.texto === 'DENEGADA'));
+
+      assert.ok(dagua.length >= 6, `${itens} itens: folha sem marca`);
+      for (const marca of dagua.filter((e) => e.pagina >= paginaDoQr)) {
+        assert.ok(marca.y + 22 <= qr.y || marca.y >= qr.y + qr.altura, `${itens} itens: marca em ${marca.y}, QR em ${qr.y}`);
+      }
+    }
+  });
+});
+
+describe('item sem descrição', () => {
+  it('continua no DANFE', async () => {
+    const { escritas } = await gerar(montarXml({ itens: 3 }).replace('PRODUTO FICTICIO 2', ''));
+
+    assert.ok(escritas.some((e) => e.texto === 'P2'));
+  });
+});
+
+describe('separador no fim da tabela', () => {
+  for (const [tamanho, limite] of [
+    [4128, 723.8],
+    [11448, 824.8]
+  ] as const) {
+    it(`texto rente à base (${tamanho} caracteres): nenhum traço fora da tabela`, async () => {
+      const xml = montarXml({ issqn: tamanho % 2 === 0, infAdProd: textoLongo(tamanho, 'D') });
+      const fora = (await linhasHorizontais(xml)).filter((l) => l.y > limite + 0.3 && l.y < limite + 6);
+
+      assert.deepEqual(fora, []);
+    });
+  }
+});
+
+describe('palavra gigante sem espaços', () => {
+  for (const [nome, palavra] of [
+    ['repetida', 'W'.repeat(20000)],
+    ['variada', Array.from({ length: 3000 }, (_, i) => `X${i}`).join('')]
+  ] as const) {
+    it(`${nome}: termina em poucos segundos, sem perder texto`, async () => {
+      const inicio = Date.now();
+      const { paginas, escritas } = await gerar(montarXml({ infAdProd: palavra }));
+
+      assert.ok(Date.now() - inicio < 10000, `levou ${Date.now() - inicio}ms`);
+      assert.ok(paginas <= 7, `páginas: ${paginas}`);
+      assert.equal(
+        semEspacos(
+          descricoes(escritas)
+            .map((e) => e.texto)
+            .join('')
+        ),
+        semEspacos(`PRODUTO FICTICIO 1${palavra}`)
+      );
+    });
+  }
+});
+
+describe('muitas duplicatas', () => {
+  for (const issqn of [false, true]) {
+    it(`90 duplicatas${issqn ? ' com ISSQN' : ''}: a tabela não é empurrada e nenhuma some`, async () => {
+      const dups = Array.from({ length: 90 }, (_, i) => `<dup><nDup>D${i + 1}</nDup><dVenc>2024-02-01</dVenc><vDup>10.00</vDup></dup>`);
+      const cobr = `<cobr><fat><nFat>1</nFat><vOrig>900.00</vOrig></fat>${dups.join('')}</cobr>`;
+      const { paginas, escritas } = await gerar(montarXml({ issqn, pag: cobr }));
+      const texto = tudo(escritas).replace(/\n/g, ' ');
+
+      conferirLayout(paginas, escritas);
+      assert.ok(secao(escritas, 'DADOS DOS PRODUTOS / SERVIÇOS').y <= 625);
+      for (let i = 1; i <= 90; i++) assert.match(texto, new RegExp(`\\bD${i}\\b`), `duplicata D${i}`);
+    });
+  }
+});
+
+describe('ajustes da revisão', () => {
+  for (const modelo of ['55', '65'] as const) {
+    it(`modelo ${modelo}: cStat 155 marca como cancelada`, async () => {
+      assert.match(tudo((await gerar(montarXml({ modelo, cStat: '155' }))).escritas), /CANCELADA/);
+    });
+  }
+
+  it('valores do ISSQN saem formatados', async () => {
+    const texto = tudo((await gerar(montarXml({ issqn: true }))).escritas);
+
+    assert.match(texto, /100,00/);
+    assert.doesNotMatch(texto, /100\.00/);
+  });
+
+  it('texto só com espaços não vira zero', () => {
+    assert.equal(formatNumber('  ', 2), '');
+  });
+
+  it('fatura sem valores não imprime "R$" sozinho', async () => {
+    const texto = tudo((await gerar(montarXml({ pag: '<cobr><fat><nFat>1</nFat></fat><dup><nDup>1</nDup></dup></cobr>' }))).escritas);
+
+    assert.doesNotMatch(texto, /R\$ *(\n|$)/);
+  });
+
+  it('comentários HTML somem das informações complementares', () => {
+    assert.equal(cleanInfoComplementar('um &lt;!-- interno &gt; x --&gt;dois'), 'um dois');
+  });
+});
+
+describe('defeitos antigos', () => {
+  it('imposto de importação usa vII, e o total do IPI continua com vIPI', async () => {
+    const xml = montarXml().replace('<vIPI>0.00</vIPI>', '<vII>7.77</vII><vIPI>3.33</vIPI>');
+    const { escritas } = await gerar(xml);
+    const valor = (x: number, deslocamento: number) => {
+      const titulo = escritas.find((e) => e.texto === 'VALOR IMP. IMPORTAÇÃO')!;
+      return escritas.find((e) => Math.abs(e.x - titulo.x - x) < 0.1 && Math.abs(e.y - titulo.y - deslocamento) < 0.1)?.texto;
+    };
+
+    assert.equal(valor(0, 9), '7,77');
+    assert.equal(valor(0, 29), '3,33');
+  });
+
+  it('rastro único começa em linha própria', async () => {
+    const xml = montarXml().replace('</vProd></prod>', '</vProd><rastro><nLote>L1</nLote><qLote>2</qLote></rastro></prod>');
+
+    assert.match(tudo((await gerar(xml)).escritas), /PRODUTO FICTICIO 1\nLote:L1/);
+  });
+
+  it('NFC-e com item sem <xProd> gera o PDF', async () => {
+    const xml = montarXml({ modelo: '65' }).replace('<xProd>PRODUTO FICTICIO 1</xProd>', '');
+
+    assert.ok((await gerar(xml)).escritas.some((e) => e.texto === 'UN'));
+  });
+
+  it('NFC-e limpa HTML e entidades do infCpl', async () => {
+    const infAdic = '<infAdic><infCpl>um&lt;br&gt;dois &amp;amp; tres &lt;b&gt;quatro&lt;/b&gt;</infCpl></infAdic>';
+    const { escritas } = await gerar(montarXml({ modelo: '65', infAdic }));
+
+    assert.ok(escritas.some((e) => e.texto === 'um dois & tres quatro'));
+  });
+
+  for (const modFrete of ['0', '1', '2', '3', '4', '9']) {
+    it(`modFrete ${modFrete} cabe em uma linha dentro do quadro`, async () => {
+      const { escritas } = await gerar(montarXml().replace('<modFrete>9<', `<modFrete>${modFrete}<`));
+      const valor = escritas.find((e) => new RegExp(`^${modFrete} - (Por conta|Sem Ocorr)`).test(e.texto))!;
+      const tamanho = valor.fim - valor.y;
+
+      assert.ok(valor.x >= 170 && valor.x + valor.largura! <= 258 + 3, `quadro: ${valor.x}+${valor.largura}`);
+      assert.ok(tamanho < 14, `altura: ${tamanho}`);
+    });
+  }
+});
+
+describe('item com campos ausentes', () => {
+  const semTag = (xml: string, tag: string) => xml.replace(new RegExp(`<${tag}>(?:(?!</${tag}>)[\\s\\S])*</${tag}>`), '');
+
+  for (const modelo of ['55', '65'] as const) {
+    const xml = montarXml({ modelo, itens: 2 });
+
+    for (const tag of ['cProd', 'xProd', 'NCM', 'CFOP', 'uCom', 'qCom', 'vUnCom', 'vProd', 'imposto', 'ICMS', 'ICMS00']) {
+      it(`modelo ${modelo} sem <${tag}>: gera o PDF com os dois itens`, async () => {
+        for (const entrada of [semTag(xml, tag), xml.replace(new RegExp(`<${tag}>(?:(?!</${tag}>)[\\s\\S])*</${tag}>`), `<${tag}/>`)]) {
+          assert.notEqual(entrada, xml);
+          const texto = tudo((await gerar(entrada)).escritas);
+
+          assert.match(texto, /PRODUTO FICTICIO 2/);
+          assert.doesNotMatch(texto, /NaN|undefined/);
+        }
+      });
+    }
+
+    for (const [nome, entrada] of [
+      ['item sem <prod>', semTag(xml, 'prod')],
+      ['<det> vazio', xml.replace('</det>', '</det><det/>')]
+    ] as const) {
+      it(`modelo ${modelo} com ${nome}: erro de XML inválido`, async () => {
+        await assert.rejects(gerar(entrada), /XML inválido: grupo obrigatório ausente \(<det><prod>\)/);
+      });
+    }
+  }
+
+  it('NFC-e sem <cProd> não inventa um código', async () => {
+    const xml = semTag(montarXml({ modelo: '65' }), 'cProd');
+
+    assert.doesNotMatch(tudo((await gerar(xml)).escritas), /000000000(?!\d)/);
+  });
 });

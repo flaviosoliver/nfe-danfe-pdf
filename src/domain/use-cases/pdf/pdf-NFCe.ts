@@ -1,27 +1,35 @@
 import { format, parseISO } from 'date-fns';
 import PDFKit from 'pdfkit';
 import QRCode from 'qrcode';
+import { italico } from '../../../application/helpers/generate-pdf/nfe/italico';
 import { loadFontsNFCe } from '../../../application/helpers/generate-pdf/nfe/load-fontes';
 import { negrito } from '../../../application/helpers/generate-pdf/nfe/negrito';
 import { normal } from '../../../application/helpers/generate-pdf/nfe/normal';
-import type { NFeProc } from '../../../types';
-import { formatCnpj, formatCpf, formatNumber, formatPostalCode } from '../utils';
+import type { NFeProc, OpcoesPDF } from '../../../types';
+import { cleanInfoComplementar, formatCnpj, formatCpf, formatNumber, formatPostalCode } from '../utils';
+import { isDenegada } from '../utils/status-protocolo';
 
 /** Altura de uma linha de 7pt com folga, para os pares rótulo/valor */
 const ALTURA_PAR = 10;
 const TAMANHO_QR_CODE = 90;
+const TAMANHO_LOGO = 60;
 
-export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PDFDocument> {
+export async function pdfNFCe(nf: NFeProc, opcoes?: OpcoesPDF): Promise<PDFKit.PDFDocument> {
   const { NFe, protNFe, chaveAcesso } = nf;
   const infProt = protNFe?.infProt;
   const { ide, emit, det, total, pag, dest, infAdic } = NFe.infNFe;
   const larguraPagina = 201;
   const margemPadrao = 2.5;
+  const denegada = isDenegada(infProt?.cStat);
+  // Situações que viram marca d'água em todas as folhas
+  const marcas = [opcoes?.cancelada && 'CANCELADA', denegada && 'DENEGADA', (!infProt || denegada) && 'SEM VALOR FISCAL'].filter(
+    (marca): marca is string => Boolean(marca)
+  );
 
   const doc = new PDFKit({
     size: [larguraPagina, 1000],
-    // Permite voltar às folhas anteriores para marcar o documento sem protocolo
-    bufferPages: !infProt,
+    // Permite voltar às folhas anteriores para aplicar as marcas d'água
+    bufferPages: marcas.length > 0,
     margins: {
       top: margemPadrao,
       bottom: 0,
@@ -30,6 +38,15 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     }
   });
   loadFontsNFCe(doc);
+
+  if (opcoes?.pathLogo) {
+    doc.image(opcoes.pathLogo, larguraPagina / 2 - TAMANHO_LOGO / 2, margemPadrao, {
+      fit: [TAMANHO_LOGO, TAMANHO_LOGO],
+      align: 'center',
+      valign: 'center'
+    });
+    doc.y = margemPadrao + TAMANHO_LOGO + 3;
+  }
 
   negrito({
     doc,
@@ -83,6 +100,23 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0
   });
   doc.y += 5;
+  for (const aviso of [opcoes?.cancelada && 'CANCELADA', denegada && 'USO DENEGADO - SEM VALOR FISCAL']) {
+    if (aviso) {
+      negrito({
+        doc,
+        value: aviso,
+        x: 0,
+        y: doc.y,
+        largura: larguraPagina,
+        tamanho: aviso === 'CANCELADA' ? 16 : 10,
+        ajusteX: 0,
+        ajusteY: 0,
+        margemEsquerda: 0,
+        margemTopo: 0
+      });
+      doc.y += 5;
+    }
+  }
   if (!infProt) {
     negrito({
       doc,
@@ -190,10 +224,12 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     alinhamento: 'center'
   });
   det.forEach((element) => {
+    // Sem <cProd> a coluna fica em branco, em vez de um código "000000000" que não existe na nota
+    const codigo = element.prod.cProd ? element.prod.cProd.padStart(9, '0').substring(0, 9) : '';
     // A linha inteira precisa caber: se uma coluna quebrasse a folha sozinha, as demais abririam outras com o y antigo
     doc.font('normal').fontSize(6);
     const colunas: [string, number][] = [
-      [element.prod.cProd.padStart(9, '0').substring(0, 9), 28],
+      [codigo, 28],
       [element.prod.uCom, 15],
       [formatNumber(element.prod.qCom, 3), 20],
       [formatNumber(element.prod.vUnCom, 2), 27],
@@ -201,9 +237,13 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     ];
     garantirEspaco(doc, Math.max(...colunas.map(([valor, largura]) => doc.heightOfString(valor, { width: largura }))));
     posicao = doc.y;
+    // Medida antes de escrever: coluna vazia não move o cursor, e a linha seguinte sairia por cima desta
+    const alturaDaLinha = Math.max(
+      ...colunas.map(([valor, largura]) => doc.heightOfString(valor || '0', { width: largura, lineGap: -1.5 }))
+    );
     normal({
       doc,
-      value: element.prod.cProd.padStart(9, '0').substring(0, 9),
+      value: codigo,
       x: 0 + margemPadrao,
       y: posicao,
       largura: 28,
@@ -216,7 +256,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     });
     normal({
       doc,
-      value: ajusteTamanhoTexto(doc, ide.tpAmb === '1' ? element.prod.xProd.substring(0, 26) : 'NOTA FISCAL EMITIDA EM AMB', 73.5),
+      value: ajusteTamanhoTexto(doc, ide.tpAmb === '1' ? (element.prod.xProd ?? '').substring(0, 26) : 'NOTA FISCAL EMITIDA EM AMB', 73.5),
       x: 31,
       y: posicao,
       largura: 73.5,
@@ -279,235 +319,20 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
       margemTopo: 0,
       alinhamento: 'center'
     });
+    doc.y = posicao + alturaDaLinha;
   });
   doc.y += 2;
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'Quantidade Total de Itens',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: String(det.length),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'Valor Total',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: formatNumber(total.ICMSTot.vProd, 2),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'Desconto',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: formatNumber(total.ICMSTot.vDesc, 2),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'Adicional/Frete/Seguro',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: formatNumber(total.ICMSTot.vFrete, 2),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'Valor a Pagar',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: formatNumber(total.ICMSTot.vNF, 2),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
+  escreverPar(doc, 'Quantidade Total de Itens', String(det.length), larguraPagina, margemPadrao);
+  escreverPar(doc, 'Valor Total', formatNumber(total.ICMSTot.vProd, 2), larguraPagina, margemPadrao);
+  escreverPar(doc, 'Desconto', formatNumber(total.ICMSTot.vDesc, 2), larguraPagina, margemPadrao);
+  escreverPar(doc, 'Adicional/Frete/Seguro', formatNumber(total.ICMSTot.vFrete, 2), larguraPagina, margemPadrao);
+  escreverPar(doc, 'Valor a Pagar', formatNumber(total.ICMSTot.vNF, 2), larguraPagina, margemPadrao);
   doc.y += 5;
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'FORMA DE PAGAMENTO',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: 'VALOR PAGO',
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
+  escreverPar(doc, 'FORMA DE PAGAMENTO', 'VALOR PAGO', larguraPagina, margemPadrao);
   pag.detPag.forEach((element) => {
-    garantirEspaco(doc, ALTURA_PAR);
-    normal({
-      doc,
-      value: getPagName(element.tPag),
-      x: margemPadrao,
-      y: doc.y,
-      largura: larguraPagina,
-      tamanho: 7,
-      ajusteX: 0,
-      ajusteY: 0,
-      margemEsquerda: 0,
-      margemTopo: 0,
-      alinhamento: 'left'
-    });
-    doc.y -= 7;
-    normal({
-      doc,
-      value: formatNumber(element.vPag, 2),
-      x: 0,
-      y: doc.y,
-      largura: larguraPagina - margemPadrao,
-      tamanho: 7,
-      ajusteX: 0,
-      ajusteY: 0,
-      margemEsquerda: 0,
-      margemTopo: 0,
-      alinhamento: 'right'
-    });
+    escreverPar(doc, getPagName(element.tPag), formatNumber(element.vPag, 2), larguraPagina, margemPadrao);
   });
-  garantirEspaco(doc, ALTURA_PAR);
-  normal({
-    doc,
-    value: 'TROCO',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'left'
-  });
-  doc.y -= 7;
-  normal({
-    doc,
-    value: formatNumber(pag.vTroco ?? 0, 2),
-    x: 0,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'right'
-  });
+  escreverPar(doc, 'TROCO', formatNumber(pag.vTroco ?? 0, 2), larguraPagina, margemPadrao);
   doc.y += 7;
   negrito({
     doc,
@@ -624,7 +449,9 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   }
   normal({
     doc,
-    value: infProt ? `Protocolo de Autorização: ${infProt.nProt}` : 'Sem protocolo de autorização - SEM VALOR FISCAL',
+    value: infProt
+      ? `Protocolo de ${denegada ? 'Denegação' : 'Autorização'}: ${infProt.nProt}`
+      : 'Sem protocolo de autorização - SEM VALOR FISCAL',
     x: doc.x,
     y: doc.y,
     largura: larguraPagina - margemPadrao,
@@ -637,7 +464,9 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   });
   normal({
     doc,
-    value: infProt?.dhRecbto ? `Data Autorização: ${format(parseISO(infProt.dhRecbto), 'dd/MM/yyyy HH:mm:ss')}` : '',
+    value: infProt?.dhRecbto
+      ? `Data ${denegada ? 'Denegação' : 'Autorização'}: ${format(parseISO(infProt.dhRecbto), 'dd/MM/yyyy HH:mm:ss')}`
+      : '',
     x: doc.x,
     y: doc.y,
     largura: 112,
@@ -664,7 +493,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   });
   normal({
     doc,
-    value: infAdic?.infCpl ?? '',
+    value: cleanInfoComplementar(infAdic?.infCpl ?? ''),
     x: 0,
     y: doc.y,
     largura: larguraPagina - margemPadrao,
@@ -676,14 +505,37 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     alinhamento: 'center'
   });
   // O QR Code vem em infNFeSupl, que pode faltar em XML ainda não transmitido
+  let qrCode: { pagina: number; y: number } | undefined;
   if (NFe.infNFeSupl?.qrCode) {
     const qrImage = await QRCode.toDataURL(NFe.infNFeSupl.qrCode);
     // Imagem com posição explícita não quebra a folha sozinha e sairia cortada
     garantirEspaco(doc, TAMANHO_QR_CODE);
+    // Só há folhas em memória (bufferPages) quando há marcas
+    const { start, count } = doc.bufferedPageRange();
+    qrCode = { pagina: start + count - 1, y: doc.y };
     doc.image(qrImage, larguraPagina / 2 - TAMANHO_QR_CODE / 2, doc.y, { fit: [TAMANHO_QR_CODE, TAMANHO_QR_CODE], align: 'center' });
+    doc.y += TAMANHO_QR_CODE;
   }
-  if (!infProt) {
-    marcarSemValorFiscal(doc, larguraPagina);
+  if (opcoes?.textoRodape) {
+    doc.y += 5;
+    doc.font('italico').fontSize(6);
+    garantirEspaco(doc, doc.heightOfString(opcoes.textoRodape, { width: larguraPagina - margemPadrao * 2 }));
+    italico({
+      doc,
+      value: opcoes.textoRodape,
+      x: margemPadrao,
+      y: doc.y,
+      largura: larguraPagina - margemPadrao * 2,
+      tamanho: 6,
+      ajusteX: 0,
+      ajusteY: 0,
+      margemEsquerda: 0,
+      margemTopo: 0,
+      alinhamento: 'center'
+    });
+  }
+  if (marcas.length > 0) {
+    aplicarMarcas(doc, larguraPagina, marcas, qrCode);
   }
   doc.end();
   return doc;
@@ -695,14 +547,31 @@ function garantirEspaco(doc: PDFKit.PDFDocument, altura: number): void {
   }
 }
 
+/** Rótulo à esquerda e valor à direita; o cursor avança mesmo que o valor venha vazio */
+function escreverPar(doc: PDFKit.PDFDocument, rotulo: string, valor: string, larguraPagina: number, margem: number): void {
+  garantirEspaco(doc, ALTURA_PAR);
+  const comum = { doc, tamanho: 7, ajusteX: 0, ajusteY: 0, margemEsquerda: 0, margemTopo: 0 };
+  normal({ ...comum, value: rotulo, x: margem, y: doc.y, largura: larguraPagina, alinhamento: 'left' });
+  const yValor = doc.y - 7;
+  normal({ ...comum, value: valor, x: 0, y: yValor, largura: larguraPagina - margem, alinhamento: 'right' });
+  doc.y = Math.max(doc.y, yValor + doc.heightOfString('0', { lineGap: -1.5 }));
+}
+
 /** Marca d'água em todas as folhas, inclusive as abertas pela quebra automática do texto */
-function marcarSemValorFiscal(doc: PDFKit.PDFDocument, larguraPagina: number): void {
+function aplicarMarcas(doc: PDFKit.PDFDocument, larguraPagina: number, marcas: string[], qrCode?: { pagina: number; y: number }): void {
+  const alturaDasMarcas = marcas.length * 24;
   const { start, count } = doc.bufferedPageRange();
   for (let pagina = start; pagina < start + count; pagina++) {
     doc.switchToPage(pagina);
     doc.save().font('negrito').fontSize(18).fillColor('gray').fillOpacity(0.35);
-    for (const y of [200, 500, 800]) {
-      doc.text('SEM VALOR FISCAL', 0, y, { width: larguraPagina, align: 'center', lineBreak: false });
+    for (let y of [200, 500, 800]) {
+      // Marca sobre o QR Code impediria a leitura: sobe para antes dele ou, se não houver espaço, desce
+      if (qrCode?.pagina === pagina && y < qrCode.y + TAMANHO_QR_CODE && y + alturaDasMarcas > qrCode.y) {
+        y = qrCode.y >= alturaDasMarcas ? qrCode.y - alturaDasMarcas : qrCode.y + TAMANHO_QR_CODE;
+      }
+      marcas.forEach((marca, i) => {
+        doc.text(marca, 0, y + i * 24, { width: larguraPagina, align: 'center', lineBreak: false });
+      });
     }
     doc.restore();
   }

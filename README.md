@@ -29,7 +29,9 @@
 - **Validação XML**: Parser robusto com tratamento de erros
 - **Campos Obrigatórios**: Verificação automática de dados essenciais
 - **Formatação Automática**: CNPJ, CPF, CEP, datas e valores monetários
-- **Notas Canceladas**: Marcação visual clara para documentos cancelados
+- **Notas Canceladas**: Marca **CANCELADA** no DANFE e na NFC-e, pela opção `cancelada` ou quando o protocolo do XML traz `cStat` 101, 151 ou 155. A lib não lê eventos: um XML autorizado cujo cancelamento está só no evento (`procEventoNFe`) precisa da opção `cancelada`
+- **Muitas Duplicatas**: o quadro de fatura tem até 6 linhas; as duplicatas restantes vão para as informações complementares
+- **Notas Denegadas**: Protocolo com `cStat` 110, 205, 301, 302 ou 303 marca o documento como **USO DENEGADO**
 - **Homologação**: Marca d'água automática para ambiente de testes
 - **Sem Protocolo**: XML sem `protNFe` gera o documento marcado como **SEM VALOR FISCAL**, em produção e em homologação
 
@@ -138,9 +140,11 @@ type OpcoesPDF = {
 
 #### **Detalhes dos Parâmetros:**
 
+As opções valem para NF-e e NFC-e.
+
 - **`pathLogo`**: Caminho para arquivo de imagem da logo da empresa (PNG, JPG, etc.)
 - **`cancelada`**: Define se a nota deve ser marcada visualmente como cancelada
-- **`textoRodape`**: Texto personalizado que aparece no rodapé direito do documento (ex: "Meu Sistema Danfe")
+- **`textoRodape`**: Texto personalizado que aparece no rodapé direito do DANFE, ou centralizado no fim da NFC-e (ex: "Meu Sistema Danfe")
 
 #### **Exemplo com Rodapé Personalizado:**
 
@@ -647,7 +651,7 @@ export default function DanfeButton({ xmlContent, logoPath }: DanfeButtonProps) 
 - ✅ **Encoding**: UTF-8, ISO-8859-1
 - ✅ **Versões**: Layout 4.00 (atual); NF-e/NFC-e sem `<pag>` (anterior ao 4.00) também é aceita
 
-Um XML que não seja NF-e (modelo 55) ou NFC-e (modelo 65) faz `gerarPDF` rejeitar com a mensagem `XML inválido: ...`.
+Um XML que não seja NF-e (modelo 55) ou NFC-e (modelo 65) faz `gerarPDF` rejeitar com a mensagem `XML inválido: ...`. O mesmo vale quando falta o total (`<ICMSTot>`) ou, na NF-e, `<dest>` ou `<transp>` (a NFC-e pode não ter destinatário).
 
 ### **Dependências Principais**
 
@@ -678,7 +682,19 @@ npm run test      # Executar os testes automatizados
 npm run test-visual # Gerar PDFs de exemplo para conferência visual
 npm run prettier  # Formatar código
 npm run type      # Verificar tipos
+npm run lint      # Análise estática (ESLint)
 ```
+
+### **Publicação**
+
+Com a árvore de trabalho limpa e já autenticado no npm (`npm login`):
+
+```bash
+npm version patch              # ou minor/major: formata, compila, cria a tag e envia ao git
+npm publish --access public    # publica uma única vez
+```
+
+`npm version` não publica o pacote; o `npm publish` é sempre um passo separado.
 
 ### **Estrutura do Projeto**
 

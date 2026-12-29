@@ -162,6 +162,11 @@ export function getDadosAdicionais({
   // Z04-Z06 - obsCont: Campos de uso livre do contribuinte (0-10 ocorrências)
   informacoesComplementares.push(...formatarObservacoes(infAdic?.obsCont));
 
+  // Duplicatas que não couberam no quadro de fatura
+  if (extra?.duplicatas) {
+    informacoesComplementares.push(extra.duplicatas);
+  }
+
   // Valor aproximado dos tributos (se disponível)
   if (extra?.vTotTrib) {
     informacoesComplementares.push(`Valor Aproximado dos Tributos: ${MoneyMaskBR(Number(extra.vTotTrib ?? '0'))}`);

@@ -7,6 +7,7 @@ import {
   formatProtocol,
   formatStateRegistration
 } from '../../../../domain/use-cases/utils';
+import { isDenegada } from '../../../../domain/use-cases/utils/status-protocolo';
 import type { GeneratePdf } from '../../../../types';
 import { campo } from './campo';
 import { DEFAULT_NFE } from './default';
@@ -278,7 +279,7 @@ export async function getDadosEmitente({
     margemTopo
   });
   titulo({
-    value: 'PROTOCOLO DE AUTORIZAÇÃO DE USO',
+    value: `PROTOCOLO DE ${isDenegada(protNFe?.infProt.cStat) ? 'DENEGAÇÃO' : 'AUTORIZAÇÃO'} DE USO`,
     x: 341.5,
     y: y + 106.7,
     largura: 244,

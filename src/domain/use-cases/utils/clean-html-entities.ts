@@ -1,3 +1,12 @@
+/** Tags removidas; as de bloco viram espaço. Qualquer outro "<...>" é conteúdo da nota e fica no texto */
+const TAGS_DE_BLOCO = 'br|p|div|li|ul|ol|table|thead|tbody|tr|td|th|h[1-6]|hr|center|blockquote|pre';
+const TAGS_EM_LINHA = 'span|b|i|u|s|em|strong|small|big|sub|sup|font|a|img|html|head|body|meta|style';
+
+/** Exige atributos no formato nome=valor, para "<a definir>" não ser lido como tag */
+const ATRIBUTOS = `(?:\\s+[\\w:-]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'<>]+))*\\s*/?>`;
+const REGEX_TAG_DE_BLOCO = new RegExp(`</?(?:${TAGS_DE_BLOCO})${ATRIBUTOS}`, 'gi');
+const REGEX_TAG_EM_LINHA = new RegExp(`</?(?:${TAGS_EM_LINHA})${ATRIBUTOS}`, 'gi');
+
 /**
  * Decodifica entidades HTML e limpa tags HTML do texto
  * @param text Texto com entidades HTML codificadas
@@ -24,19 +33,16 @@ export function decodeHtmlEntities(text: string): string {
   let decodedText = text;
 
   // Substituir entidades HTML
-  Object.keys(htmlEntities).forEach(entity => {
+  Object.keys(htmlEntities).forEach((entity) => {
     const regex = new RegExp(entity, 'gi');
     decodedText = decodedText.replace(regex, htmlEntities[entity]);
   });
 
   // Remover tags HTML comuns (br, p, div, etc.) e substituir por espaços ou quebras
   decodedText = decodedText
-    .replace(/<br\s*\/?>/gi, ' ') // <br> vira espaço
-    .replace(/<\/p>/gi, ' ') // </p> vira espaço
-    .replace(/<p[^>]*>/gi, '') // <p> remove
-    .replace(/<div[^>]*>/gi, '') // <div> remove
-    .replace(/<\/div>/gi, ' ') // </div> vira espaço
-    .replace(/<[^>]*>/g, '') // Remove outras tags HTML
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(REGEX_TAG_DE_BLOCO, ' ')
+    .replace(REGEX_TAG_EM_LINHA, '')
     .replace(/\s+/g, ' ') // Remove espaços múltiplos
     .trim(); // Remove espaços no início e fim
 
@@ -49,9 +55,9 @@ export function decodeHtmlEntities(text: string): string {
  */
 export function cleanInfoComplementar(text: string): string {
   if (!text) return text;
-  
+
   const cleaned = decodeHtmlEntities(text);
-  
+
   // Limpezas específicas para textos de NFe
   return cleaned
     .replace(/\s*\.\s*$/, '') // Remove ponto final isolado

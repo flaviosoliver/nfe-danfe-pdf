@@ -1,14 +1,16 @@
+import { isDenegada } from '../../../../domain/use-cases/utils/status-protocolo';
 import type { GeneratePdf } from '../../../../types';
 import { DEFAULT_NFE } from './default';
 import { getContinuacaoDadosAdicionais, getDadosAdicionais } from './get-dados-adicionais';
 import { getDadosEmitente } from './get-dados-emitente';
 import { getDestinatarioRemetente } from './get-destinatario-remetente';
-import { getFaturaDuplicata } from './get-fatura-duplicata';
+import { duplicatasExcedentes, getFaturaDuplicata } from './get-fatura-duplicata';
 import { getHomologacao } from './get-homologacao';
 import { getImposto } from './get-imposto';
-import { getIss } from './get-iss';
+import { fimDosItensFolha1, getIss } from './get-iss';
 import { getMenuItens } from './get-menu-itens';
 import { getNotaCancelada } from './get-nota-cancelada';
+import { getNotaDenegada } from './get-nota-denegada';
 import { getSemProtocolo } from './get-sem-protocolo';
 import { getRecibo } from './get-recibo';
 import { getTransporte } from './get-transporte';
@@ -31,7 +33,6 @@ export async function criaLayout({
   const { dest, emit, ide, infAdic, total, transp, cobr } = nf.NFe.infNFe;
   let y = 0;
   let pendentes: GeneratePdf.LinhasAdicionais = { complementares: [], fisco: [] };
-  const finalEspacoDet = folha === 0 ? DEFAULT_NFE.finalTamanhoDet1 : DEFAULT_NFE.finalTamanhoDetDemais;
 
   if (ide.tpAmb === '2') {
     getHomologacao({
@@ -51,6 +52,10 @@ export async function criaLayout({
     if (cancelada) {
       getNotaCancelada({ ajusteX, ajusteY, doc, margemEsquerda, margemTopo, larguraDoFormulario });
     }
+  }
+
+  if (isDenegada(nf.protNFe?.infProt.cStat)) {
+    getNotaDenegada({ ajusteX, ajusteY, doc, margemEsquerda, margemTopo, larguraDoFormulario });
   }
 
   if (folha === 0) {
@@ -137,7 +142,7 @@ export async function criaLayout({
       y
     });
 
-    y = getIss({
+    getIss({
       ajusteX,
       ajusteY,
       doc,
@@ -146,8 +151,7 @@ export async function criaLayout({
       margemDireita,
       margemEsquerda,
       margemTopo,
-      total,
-      y
+      total
     });
 
     pendentes = getDadosAdicionais({
@@ -159,8 +163,12 @@ export async function criaLayout({
       margemDireita,
       margemEsquerda,
       margemTopo,
-      finalEspacoDet,
-      extra: { vTotTrib: total.ICMSTot.vTotTrib, emailDest: dest.email },
+      finalEspacoDet: DEFAULT_NFE.finalTamanhoDet1,
+      extra: {
+        vTotTrib: total.ICMSTot.vTotTrib,
+        emailDest: dest.email,
+        duplicatas: duplicatasExcedentes(cobr, larguraDoFormulario)
+      },
       textoRodape
     });
   }
@@ -187,7 +195,7 @@ export async function criaLayout({
     margemTopo,
     y,
     margemDireita,
-    finalEspacoDet,
+    finalEspacoDet: folha === 0 ? fimDosItensFolha1(total) : DEFAULT_NFE.finalTamanhoDetDemais,
     larguraDoFormulario
   });
 
