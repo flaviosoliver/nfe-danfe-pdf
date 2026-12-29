@@ -28,6 +28,7 @@ export async function getDadosEmitente({
   larguraDoFormulario,
   emit,
   protNFe,
+  chaveAcesso,
   pathLogo,
   ide,
   folha
@@ -258,7 +259,7 @@ export async function getDadosEmitente({
   });
   const options = {
     bcid: 'code128',
-    text: protNFe.infProt.chNFe,
+    text: chaveAcesso,
     height: 15,
     width: 130
   };
@@ -266,7 +267,7 @@ export async function getDadosEmitente({
   doc.image(barcodeCep, 350, y + 22.7, { fit: [230, 50] });
   titulo({ value: 'CHAVE DE ACESSO', x: 341.5, y: y + 61.2, largura: 244, ajusteX, ajusteY, doc, margemEsquerda, margemTopo });
   campo({
-    value: formatKey(protNFe.infProt.chNFe),
+    value: formatKey(chaveAcesso),
     x: 341.5,
     y: y + 67.7,
     largura: 244,
@@ -288,7 +289,9 @@ export async function getDadosEmitente({
     margemTopo
   });
   campo({
-    value: `${formatProtocol(protNFe.infProt.nProt)} - ${formatDateTime(protNFe.infProt.dhRecbto)}`,
+    value: protNFe
+      ? `${formatProtocol(protNFe.infProt.nProt)} - ${formatDateTime(protNFe.infProt.dhRecbto)}`
+      : 'SEM PROTOCOLO - SEM VALOR FISCAL',
     x: 341.5,
     y: y + 114.1,
     largura: 244,

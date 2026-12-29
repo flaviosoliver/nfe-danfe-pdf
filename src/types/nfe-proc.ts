@@ -23,7 +23,7 @@ export interface NFe {
     transp: TNFeInfNFeTransp;
     cobr?: TNFeInfNFeCobr;
     pag: TNFeInfNFePag;
-    infAdic: TNFeInfNFeInfAdic;
+    infAdic?: TNFeInfNFeInfAdic;
   };
   infNFeSupl?: {
     qrCode: string;
@@ -48,5 +48,7 @@ export interface NFeProc {
     xmlns: string;
   };
   NFe: NFe;
-  protNFe: ProtNFe;
+  /** Ausente quando o documento não tem protocolo de autorização */
+  protNFe?: ProtNFe;
+  chaveAcesso: string;
 }

@@ -7,15 +7,21 @@ import { normal } from '../../../application/helpers/generate-pdf/nfe/normal';
 import type { NFeProc } from '../../../types';
 import { formatCnpj, formatCpf, formatNumber, formatPostalCode } from '../utils';
 
+/** Altura de uma linha de 7pt com folga, para os pares rótulo/valor */
+const ALTURA_PAR = 10;
+const TAMANHO_QR_CODE = 90;
+
 export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PDFDocument> {
-  const { NFe, protNFe } = nf;
-  const { infProt } = protNFe;
+  const { NFe, protNFe, chaveAcesso } = nf;
+  const infProt = protNFe?.infProt;
   const { ide, emit, det, total, pag, dest, infAdic } = NFe.infNFe;
   const larguraPagina = 201;
   const margemPadrao = 2.5;
 
   const doc = new PDFKit({
     size: [larguraPagina, 1000],
+    // Permite voltar às folhas anteriores para marcar o documento sem protocolo
+    bufferPages: !infProt,
     margins: {
       top: margemPadrao,
       bottom: 0,
@@ -77,6 +83,33 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0
   });
   doc.y += 5;
+  if (!infProt) {
+    negrito({
+      doc,
+      value: 'SEM VALOR FISCAL',
+      x: 0,
+      y: doc.y,
+      largura: larguraPagina,
+      tamanho: 16,
+      ajusteX: 0,
+      ajusteY: 0,
+      margemEsquerda: 0,
+      margemTopo: 0
+    });
+    negrito({
+      doc,
+      value: 'SEM PROTOCOLO DE AUTORIZAÇÃO',
+      x: 0,
+      y: doc.y,
+      largura: larguraPagina,
+      tamanho: 8,
+      ajusteX: 0,
+      ajusteY: 0,
+      margemEsquerda: 0,
+      margemTopo: 0
+    });
+    doc.y += 5;
+  }
   let posicao = doc.y;
   negrito({
     doc,
@@ -157,6 +190,16 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     alinhamento: 'center'
   });
   det.forEach((element) => {
+    // A linha inteira precisa caber: se uma coluna quebrasse a folha sozinha, as demais abririam outras com o y antigo
+    doc.font('normal').fontSize(6);
+    const colunas: [string, number][] = [
+      [element.prod.cProd.padStart(9, '0').substring(0, 9), 28],
+      [element.prod.uCom, 15],
+      [formatNumber(element.prod.qCom, 3), 20],
+      [formatNumber(element.prod.vUnCom, 2), 27],
+      [formatNumber(element.prod.vProd, 2), larguraPagina - 167]
+    ];
+    garantirEspaco(doc, Math.max(...colunas.map(([valor, largura]) => doc.heightOfString(valor, { width: largura }))));
     posicao = doc.y;
     normal({
       doc,
@@ -236,9 +279,9 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
       margemTopo: 0,
       alinhamento: 'center'
     });
-    posicao += 7;
   });
   doc.y += 2;
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'Quantidade Total de Itens',
@@ -266,6 +309,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'right'
   });
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'Valor Total',
@@ -293,6 +337,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'right'
   });
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'Desconto',
@@ -320,6 +365,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'right'
   });
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'Adicional/Frete/Seguro',
@@ -347,6 +393,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'right'
   });
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'Valor a Pagar',
@@ -375,6 +422,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     alinhamento: 'right'
   });
   doc.y += 5;
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'FORMA DE PAGAMENTO',
@@ -403,6 +451,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     alinhamento: 'right'
   });
   pag.detPag.forEach((element) => {
+    garantirEspaco(doc, ALTURA_PAR);
     normal({
       doc,
       value: getPagName(element.tPag),
@@ -431,6 +480,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
       alinhamento: 'right'
     });
   });
+  garantirEspaco(doc, ALTURA_PAR);
   normal({
     doc,
     value: 'TROCO',
@@ -488,7 +538,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   doc.y += 7;
   normal({
     doc,
-    value: nf.protNFe.infProt.chNFe.replace(/(.{4})(?=.)/g, '$1 '),
+    value: chaveAcesso.replace(/(.{4})(?=.)/g, '$1 '),
     x: 0,
     y: doc.y,
     largura: larguraPagina - margemPadrao,
@@ -556,22 +606,25 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'center'
   });
+  // Sem QR Code (infNFeSupl ausente) não há o que anunciar
+  if (NFe.infNFeSupl?.qrCode) {
+    normal({
+      doc,
+      value: 'Consulta via Leitor QR Code',
+      x: margemPadrao,
+      y: doc.y,
+      largura: larguraPagina - margemPadrao,
+      tamanho: 7,
+      ajusteX: 0,
+      ajusteY: 0,
+      margemEsquerda: 0,
+      margemTopo: 0,
+      alinhamento: 'center'
+    });
+  }
   normal({
     doc,
-    value: 'Consulta via Leitor QR Code',
-    x: margemPadrao,
-    y: doc.y,
-    largura: larguraPagina - margemPadrao,
-    tamanho: 7,
-    ajusteX: 0,
-    ajusteY: 0,
-    margemEsquerda: 0,
-    margemTopo: 0,
-    alinhamento: 'center'
-  });
-  normal({
-    doc,
-    value: `Protocolo de Autorização: ${infProt.nProt}`,
+    value: infProt ? `Protocolo de Autorização: ${infProt.nProt}` : 'Sem protocolo de autorização - SEM VALOR FISCAL',
     x: doc.x,
     y: doc.y,
     largura: larguraPagina - margemPadrao,
@@ -584,7 +637,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   });
   normal({
     doc,
-    value: infProt.dhRecbto ? `Data Autorização: ${format(parseISO(infProt.dhRecbto), 'dd/MM/yyyy HH:mm:ss')}` : '',
+    value: infProt?.dhRecbto ? `Data Autorização: ${format(parseISO(infProt.dhRecbto), 'dd/MM/yyyy HH:mm:ss')}` : '',
     x: doc.x,
     y: doc.y,
     largura: 112,
@@ -611,7 +664,7 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
   });
   normal({
     doc,
-    value: infAdic.infCpl ?? '',
+    value: infAdic?.infCpl ?? '',
     x: 0,
     y: doc.y,
     largura: larguraPagina - margemPadrao,
@@ -622,10 +675,37 @@ export async function pdfNFCe(nf: NFeProc, pathLogo?: string): Promise<PDFKit.PD
     margemTopo: 0,
     alinhamento: 'center'
   });
-  const qrImage = await QRCode.toDataURL(NFe.infNFeSupl?.qrCode ?? '');
-  doc.image(qrImage, larguraPagina / 2 - 45, doc.y, { fit: [90, 90], align: 'center' });
+  // O QR Code vem em infNFeSupl, que pode faltar em XML ainda não transmitido
+  if (NFe.infNFeSupl?.qrCode) {
+    const qrImage = await QRCode.toDataURL(NFe.infNFeSupl.qrCode);
+    // Imagem com posição explícita não quebra a folha sozinha e sairia cortada
+    garantirEspaco(doc, TAMANHO_QR_CODE);
+    doc.image(qrImage, larguraPagina / 2 - TAMANHO_QR_CODE / 2, doc.y, { fit: [TAMANHO_QR_CODE, TAMANHO_QR_CODE], align: 'center' });
+  }
+  if (!infProt) {
+    marcarSemValorFiscal(doc, larguraPagina);
+  }
   doc.end();
   return doc;
+}
+
+function garantirEspaco(doc: PDFKit.PDFDocument, altura: number): void {
+  if (doc.y + altura > doc.page.maxY()) {
+    doc.addPage();
+  }
+}
+
+/** Marca d'água em todas as folhas, inclusive as abertas pela quebra automática do texto */
+function marcarSemValorFiscal(doc: PDFKit.PDFDocument, larguraPagina: number): void {
+  const { start, count } = doc.bufferedPageRange();
+  for (let pagina = start; pagina < start + count; pagina++) {
+    doc.switchToPage(pagina);
+    doc.save().font('negrito').fontSize(18).fillColor('gray').fillOpacity(0.35);
+    for (const y of [200, 500, 800]) {
+      doc.text('SEM VALOR FISCAL', 0, y, { width: larguraPagina, align: 'center', lineBreak: false });
+    }
+    doc.restore();
+  }
 }
 
 function ajusteTamanhoTexto(doc: PDFKit.PDFDocument, value: string, tamanho: number) {

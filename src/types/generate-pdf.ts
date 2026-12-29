@@ -62,6 +62,8 @@ export declare namespace GeneratePdf {
     larguraDoFormulario: number;
     nf: NFeProc;
     folha: number;
+    /** Linhas pendentes: a folha recebe o quadro de continuação no lugar da tabela de itens */
+    continuacao?: LinhasAdicionais;
     pathLogo?: string;
     cancelada?: boolean;
     textoRodape?: string;
@@ -150,7 +152,7 @@ export declare namespace GeneratePdf {
     ajusteX: number;
     ajusteY: number;
     larguraDoFormulario: number;
-    protNFe: ProtNFe;
+    protNFe?: ProtNFe;
     cancelada?: boolean;
   };
   type InputNotaCancelada = {
@@ -186,7 +188,8 @@ export declare namespace GeneratePdf {
     larguraDoFormulario: number;
     emit: TNFeInfNFeEmit;
     ide: TNFeInfNFeIde;
-    protNFe: ProtNFe;
+    protNFe?: ProtNFe;
+    chaveAcesso: string;
     pathLogo?: string;
     folha?: number;
   };
@@ -258,6 +261,21 @@ export declare namespace GeneratePdf {
     finalEspacoDet: number;
     larguraDoFormulario: number;
   };
+  /** Linhas já quebradas dos dois quadros de dados adicionais */
+  type LinhasAdicionais = {
+    complementares: string[];
+    fisco: string[];
+  };
+  type InputContinuacaoDadosAdicionais = {
+    doc: PDFKit.PDFDocument;
+    ajusteX: number;
+    ajusteY: number;
+    margemEsquerda: number;
+    margemTopo: number;
+    larguraDoFormulario: number;
+    y: number;
+    pendentes: LinhasAdicionais;
+  };
   type InputDadosAdicionais = {
     doc: PDFKit.PDFDocument;
     ajusteX: number;
@@ -266,7 +284,7 @@ export declare namespace GeneratePdf {
     margemDireita: number;
     margemTopo: number;
     larguraDoFormulario: number;
-    infAdic: TNFeInfNFeInfAdic;
+    infAdic?: TNFeInfNFeInfAdic;
     extra: {
       vTotTrib?: string;
       emailDest?: string;

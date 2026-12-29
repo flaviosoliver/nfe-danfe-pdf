@@ -22,7 +22,7 @@
 - **Logos Personalizadas**: Suporte a imagens em diferentes formatos
 - **Código de Barras**: Geração automática conforme padrões oficiais
 - **QR Code**: Para NFC-e com validação automática
-- **Múltiplas Páginas**: Suporte a documentos com muitos itens
+- **Múltiplas Páginas**: Suporte a documentos com muitos itens e a informações complementares longas (folhas de continuação na NF-e)
 
 ### 🛡️ **Qualidade e Conformidade**
 
@@ -31,6 +31,7 @@
 - **Formatação Automática**: CNPJ, CPF, CEP, datas e valores monetários
 - **Notas Canceladas**: Marcação visual clara para documentos cancelados
 - **Homologação**: Marca d'água automática para ambiente de testes
+- **Sem Protocolo**: XML sem `protNFe` gera o documento marcado como **SEM VALOR FISCAL**, em produção e em homologação
 
 ---
 
@@ -177,7 +178,7 @@ Impresso em 27/09/2025 às 15:30:45                    Meu Sistema Danfe
 - ✅ Seções organizadas e bem delimitadas
 - ✅ Tabela de itens com colunas alinhadas
 - ✅ Informações fiscais destacadas
-- ✅ Dados adicionais com altura dinâmica
+- ✅ Dados adicionais com continuação em novas folhas (NF-e)
 - ✅ **Rodapé personalizado** com data/hora e texto customizável
 
 ### **Formatações Automáticas**
@@ -191,9 +192,9 @@ Impresso em 27/09/2025 às 15:30:45                    Meu Sistema Danfe
 ### **Tratamento Inteligente**
 
 - 📝 **Textos Longos**: Quebra automática em múltiplas linhas
-- 🔄 **Altura Dinâmica**: Seções expandem conforme o conteúdo
+- 🔄 **Continuação**: Na NF-e, o que não cabe no quadro de dados adicionais da folha 1 segue em folhas de continuação
 - 🎯 **Alinhamentos**: Centro, esquerda, direita, justificado
-- 🎨 **Fontes**: Times New Roman e Barlow Condensed incluídas
+- 🎨 **Fontes**: Liberation Serif (NF-e) e Roboto Condensed (NFC-e) incluídas
 
 ---
 
@@ -641,9 +642,12 @@ export default function DanfeButton({ xmlContent, logoPath }: DanfeButtonProps) 
 ### **Formatos XML Suportados**
 
 - ✅ **NFe Processada**: `<nfeProc>` (com protocolo)
+- ✅ **Sem protocolo**: raiz `<NFe>` ou `<nfeProc>` sem `<protNFe>` (documento marcado como SEM VALOR FISCAL)
 - ✅ **NFCe Processada**: `<nfceProc>` (com protocolo)
 - ✅ **Encoding**: UTF-8, ISO-8859-1
-- ✅ **Versões**: Layout 4.00 (atual)
+- ✅ **Versões**: Layout 4.00 (atual); NF-e/NFC-e sem `<pag>` (anterior ao 4.00) também é aceita
+
+Um XML que não seja NF-e (modelo 55) ou NFC-e (modelo 65) faz `gerarPDF` rejeitar com a mensagem `XML inválido: ...`.
 
 ### **Dependências Principais**
 
@@ -670,7 +674,8 @@ export default function DanfeButton({ xmlContent, logoPath }: DanfeButtonProps) 
 
 ```bash
 npm run build     # Compilar TypeScript
-npm run test      # Executar testes
+npm run test      # Executar os testes automatizados
+npm run test-visual # Gerar PDFs de exemplo para conferência visual
 npm run prettier  # Formatar código
 npm run type      # Verificar tipos
 ```
@@ -690,6 +695,8 @@ src/
 ## 📄 **Licença**
 
 Este projeto está licenciado sob a **MIT License** - veja o arquivo [LICENSE](LICENSE) para detalhes.
+
+A fonte **Liberation Serif**, distribuída no pacote, é licenciada sob a **SIL Open Font License 1.1** (texto em `lib/application/helpers/generate-pdf/fontes/liberation-serif/LICENSE`).
 
 ---
 

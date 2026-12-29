@@ -27,7 +27,7 @@ export function getHomologacao({
     .fontSize(25)
     .fillOpacity(DEFAULT_NFE.opacidadeDaHomologacao)
     .text(
-      protNFe !== undefined ? 'SEM VALOR FISCAL' : 'NÃO ENVIADA PARA SEFAZ',
+      protNFe !== undefined ? 'SEM VALOR FISCAL' : 'SEM VALOR FISCAL - SEM PROTOCOLO',
       margemEsquerda + ajusteX + 0,
       margemTopo + ajusteY + 250 + DEFAULT_NFE.ajusteYDaHomologacao,
       {
