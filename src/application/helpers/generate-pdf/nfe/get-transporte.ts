@@ -78,17 +78,20 @@ export function getTransporte({
     return '';
   }
   titulo({ value: 'FRETE POR CONTA', x: 171.5, y: y + 9.5, largura: 85, ajusteX, ajusteY, doc, margemEsquerda, margemTopo });
+  // A fonte encolhe para o texto caber entre as linhas do quadro (x 170 a 258)
+  const modFrete = ModFrete(transp.modFrete);
+  const larguraDoModFrete = doc.font('negrito').fontSize(8.4).widthOfString(modFrete);
   campo({
-    value: ModFrete(transp.modFrete),
-    x: 164,
+    value: modFrete,
+    x: 171,
     y: y + 17.5,
-    largura: 100,
+    largura: 86,
     ajusteX,
     ajusteY,
     doc,
     margemEsquerda,
     margemTopo,
-    tamanho: 8.4
+    tamanho: Math.min(8.4, (8.4 * 84) / larguraDoModFrete)
   });
   titulo({ value: 'CÓDIGO ANTT', x: 259.5, y: y + 9.5, largura: 84, ajusteX, ajusteY, doc, margemEsquerda, margemTopo });
   campo({ value: transp.veicTransp?.RNTC ?? '', x: 259.5, y: y + 17.5, largura: 84, ajusteX, ajusteY, doc, margemEsquerda, margemTopo });

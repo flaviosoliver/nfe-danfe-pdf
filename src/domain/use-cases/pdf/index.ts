@@ -1,5 +1,6 @@
 import { deserializeXml } from '../../../application/helpers/xml';
 import type { NFeProc, OpcoesPDF } from '../../../types';
+import { isCancelada } from '../utils/status-protocolo';
 import { pdfNFCe } from './pdf-NFCe';
 import { pdfNFe } from './pdf-NFe';
 
@@ -17,12 +18,15 @@ export async function gerarPDF(xmlNFe: string, opcoes?: OpcoesPDF): Promise<PDFK
     infNFe.cobr.dup = [infNFe.cobr?.dup];
   }
 
+  // O protocolo de cancelamento marca a nota mesmo sem a opção `cancelada`
+  const opcoesDaNota: OpcoesPDF = { ...opcoes, cancelada: opcoes?.cancelada || isCancelada(nfeProc.protNFe?.infProt.cStat) };
+
   if (infNFe.ide.mod === '55') {
-    return await pdfNFe(nfeProc, opcoes);
+    return await pdfNFe(nfeProc, opcoesDaNota);
   }
 
   normalizarPagamento(infNFe);
-  return await pdfNFCe(nfeProc, opcoes?.pathLogo);
+  return await pdfNFCe(nfeProc, opcoesDaNota);
 }
 
 /**
@@ -41,9 +45,11 @@ async function lerNota(xml: string): Promise<NFeProc> {
   const NFe = proc !== undefined ? proc.NFe : nf?.NFe;
   const infNFe = NFe?.infNFe;
 
-  if (!infNFe?.ide || !infNFe.emit || !infNFe.det || !infNFe.total || !['55', '65'].includes(infNFe.ide.mod)) {
+  if (!infNFe?.ide || !infNFe.emit || !infNFe.det || !['55', '65'].includes(infNFe.ide.mod)) {
     throw new Error(ERRO_XML_INVALIDO);
   }
+
+  validarGrupos(infNFe);
 
   const protNFe = proc?.protNFe?.infProt?.nProt ? proc.protNFe : undefined;
   const comAtributos = await lerInfNFeComAtributos(xml);
@@ -55,6 +61,21 @@ async function lerNota(xml: string): Promise<NFeProc> {
   }
 
   return { ...proc, NFe, protNFe, chaveAcesso };
+}
+
+/** Grupos que o leiaute lê sem alternativa. A NFC-e pode sair sem <dest> (consumidor não identificado) */
+function validarGrupos(infNFe: any): void {
+  const nfe = infNFe.ide.mod === '55';
+  const ausentes = [
+    nfe && !infNFe.dest && '<dest>',
+    nfe && !infNFe.transp && '<transp>',
+    !infNFe.total?.ICMSTot && '<total><ICMSTot>',
+    [infNFe.det].flat().some((det: any) => det?.prod === undefined) && '<det><prod>'
+  ].filter(Boolean);
+
+  if (ausentes.length > 0) {
+    throw new Error(`XML inválido: grupo obrigatório ausente (${ausentes.join(', ')})`);
+  }
 }
 
 /** Os atributos (Id, xCampo) são descartados na leitura principal, por isso a releitura */

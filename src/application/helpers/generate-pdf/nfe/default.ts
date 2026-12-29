@@ -19,5 +19,7 @@ export const DEFAULT_NFE = {
   tamanhoDoCodigoDeBarras: 32,
   corDoLayout: 'black',
   finalTamanhoDet1: 752,
+  /** Espaço que o quadro de ISSQN, quando há, toma da tabela de itens na folha 1 */
+  alturaDoQuadroISSQN: 31,
   finalTamanhoDetDemais: 822
 };

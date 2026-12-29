@@ -239,7 +239,6 @@ export declare namespace GeneratePdf {
     transp: TNFeInfNFeTransp;
   };
   type InputISS = {
-    y: number;
     doc: PDFKit.PDFDocument;
     margemEsquerda: number;
     margemDireita: number;
@@ -288,6 +287,7 @@ export declare namespace GeneratePdf {
     extra: {
       vTotTrib?: string;
       emailDest?: string;
+      duplicatas?: string;
     };
     finalEspacoDet: number;
     textoRodape?: string;

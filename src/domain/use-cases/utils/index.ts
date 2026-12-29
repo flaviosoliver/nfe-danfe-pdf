@@ -13,3 +13,4 @@ export * from './format-protocol';
 export * from './format-state-registration';
 export * from './format-time';
 export * from './return-font-size-carrier';
+export * from './status-protocolo';
