@@ -27,9 +27,10 @@
     "prettier": "prettier src/**/*.{js,ts} --write",
     "publish": "npm adduser && npm publish --access public",
     "type": "tsc --project tsconfig.json",
-    "copy-fonts": "copyfiles -u 1 src/**/*.ttf lib/",
-    "test-pdf": "ts-node-dev --respawn --transpile-only ./tests/pdf.test.ts",
-    "test": "ts-node ./tests/pdf.test.ts"
+    "copy-fonts": "copyfiles -u 1 src/**/*.ttf src/**/LICENSE lib/",
+    "test-pdf": "ts-node-dev --respawn --transpile-only ./tests/pdf.visual.ts",
+    "test": "node -r ts-node/register tests/pdf.spec.ts",
+    "test-visual": "ts-node ./tests/pdf.visual.ts"
   },
   "dependencies": {
     "bwip-js": "4.2.0",

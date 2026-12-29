@@ -1,16 +1,17 @@
 import path from 'path';
 
 export function loadFonts(doc: PDFKit.PDFDocument): void {
-  const diretorioDeFontes = path.join(__dirname, './../fontes');
-  const timesNewRoman = path.join(diretorioDeFontes, 'Times New Roman.ttf');
-  const timesNewRomanNegrito = path.join(diretorioDeFontes, 'Times New Roman Bold.ttf');
-  const timesNewRomanItalico = path.join(diretorioDeFontes, 'Times New Roman Italic.ttf');
-  const timesNewRomanNegritoItalico = path.join(diretorioDeFontes, 'Times New Roman Bold Italic.ttf');
+  // Liberation Serif (OFL, licença junto aos arquivos): mesmas métricas da Times New Roman
+  const diretorioDeFontes = path.join(__dirname, './../fontes/liberation-serif');
+  const normal = path.join(diretorioDeFontes, 'LiberationSerif-Regular.ttf');
+  const negrito = path.join(diretorioDeFontes, 'LiberationSerif-Bold.ttf');
+  const italico = path.join(diretorioDeFontes, 'LiberationSerif-Italic.ttf');
+  const negritoItalico = path.join(diretorioDeFontes, 'LiberationSerif-BoldItalic.ttf');
 
-  doc.registerFont('normal', timesNewRoman);
-  doc.registerFont('negrito', timesNewRomanNegrito);
-  doc.registerFont('italico', timesNewRomanItalico);
-  doc.registerFont('negrito-italico', timesNewRomanNegritoItalico);
+  doc.registerFont('normal', normal);
+  doc.registerFont('negrito', negrito);
+  doc.registerFont('italico', italico);
+  doc.registerFont('negrito-italico', negritoItalico);
 }
 
 export function loadFontsNFCe(doc: PDFKit.PDFDocument): void {

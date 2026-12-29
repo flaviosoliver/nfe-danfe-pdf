@@ -1,6 +1,6 @@
 import type { GeneratePdf } from '../../../../types';
 import { DEFAULT_NFE } from './default';
-import { getDadosAdicionais } from './get-dados-adicionais';
+import { getContinuacaoDadosAdicionais, getDadosAdicionais } from './get-dados-adicionais';
 import { getDadosEmitente } from './get-dados-emitente';
 import { getDestinatarioRemetente } from './get-destinatario-remetente';
 import { getFaturaDuplicata } from './get-fatura-duplicata';
@@ -9,6 +9,7 @@ import { getImposto } from './get-imposto';
 import { getIss } from './get-iss';
 import { getMenuItens } from './get-menu-itens';
 import { getNotaCancelada } from './get-nota-cancelada';
+import { getSemProtocolo } from './get-sem-protocolo';
 import { getRecibo } from './get-recibo';
 import { getTransporte } from './get-transporte';
 
@@ -24,10 +25,12 @@ export async function criaLayout({
   margemDireita,
   folha,
   cancelada,
-  textoRodape
-}: GeneratePdf.InputCriaLayout): Promise<void> {
+  textoRodape,
+  continuacao
+}: GeneratePdf.InputCriaLayout): Promise<GeneratePdf.LinhasAdicionais> {
   const { dest, emit, ide, infAdic, total, transp, cobr } = nf.NFe.infNFe;
   let y = 0;
+  let pendentes: GeneratePdf.LinhasAdicionais = { complementares: [], fisco: [] };
   const finalEspacoDet = folha === 0 ? DEFAULT_NFE.finalTamanhoDet1 : DEFAULT_NFE.finalTamanhoDetDemais;
 
   if (ide.tpAmb === '2') {
@@ -41,8 +44,13 @@ export async function criaLayout({
       protNFe: nf.protNFe,
       cancelada
     });
-  } else if (ide.tpAmb === '1' && cancelada) {
-    getNotaCancelada({ ajusteX, ajusteY, doc, margemEsquerda, margemTopo, larguraDoFormulario });
+  } else {
+    if (nf.protNFe === undefined) {
+      getSemProtocolo({ ajusteX, ajusteY, doc, margemEsquerda, margemTopo, larguraDoFormulario });
+    }
+    if (cancelada) {
+      getNotaCancelada({ ajusteX, ajusteY, doc, margemEsquerda, margemTopo, larguraDoFormulario });
+    }
   }
 
   if (folha === 0) {
@@ -72,6 +80,7 @@ export async function criaLayout({
     margemEsquerda,
     margemTopo,
     protNFe: nf.protNFe,
+    chaveAcesso: nf.chaveAcesso,
     y,
     pathLogo,
     ide,
@@ -141,7 +150,7 @@ export async function criaLayout({
       y
     });
 
-    getDadosAdicionais({
+    pendentes = getDadosAdicionais({
       ajusteX,
       ajusteY,
       doc,
@@ -156,7 +165,21 @@ export async function criaLayout({
     });
   }
 
-  y = getMenuItens({
+  // Folha de continuação: os dados adicionais ocupam o lugar da tabela de itens
+  if (continuacao) {
+    return getContinuacaoDadosAdicionais({
+      ajusteX,
+      ajusteY,
+      doc,
+      larguraDoFormulario,
+      margemEsquerda,
+      margemTopo,
+      y: y + 8, // mesmo afastamento do título da tabela de itens
+      pendentes: continuacao
+    });
+  }
+
+  getMenuItens({
     ajusteX,
     ajusteY,
     doc,
@@ -167,4 +190,6 @@ export async function criaLayout({
     finalEspacoDet,
     larguraDoFormulario
   });
+
+  return pendentes;
 }

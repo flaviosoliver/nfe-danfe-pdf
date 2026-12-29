@@ -21,7 +21,7 @@ export async function gerarItens({
   textoRodape
 }: GeneratePdf.InputCriaMargem): Promise<void> {
   let folha = 0;
-  await criaLayout({
+  let pendentes = await criaLayout({
     ajusteX,
     ajusteY,
     nf,
@@ -278,7 +278,8 @@ export async function gerarItens({
     }
 
     maiorY = renderizarLinha(doc);
-    if (doc.y > (folha === 0 ? DEFAULT_NFE.finalTamanhoDet1 - 26 : 800)) {
+    const haMaisItens = i < nf.NFe.infNFe.det.length - 1;
+    if (haMaisItens && doc.y > (folha === 0 ? DEFAULT_NFE.finalTamanhoDet1 - 26 : 800)) {
       doc.addPage(optionsDocNFe);
       doc.y = 0;
       folha++;
@@ -302,5 +303,27 @@ export async function gerarItens({
         linhaHorizontalTracejada({ x1: 0, x2: 0, y: maiorY - 1, doc, ajusteX, ajusteY, margemDireita, margemEsquerda, margemTopo });
       }
     }
+  }
+
+  // Folhas de continuação dos dados adicionais, sempre depois do último item
+  while (pendentes.complementares.length > 0 || pendentes.fisco.length > 0) {
+    doc.addPage(optionsDocNFe);
+    doc.y = 0;
+    folha++;
+    pendentes = await criaLayout({
+      ajusteX,
+      ajusteY,
+      nf,
+      doc,
+      larguraDoFormulario,
+      margemDireita,
+      margemEsquerda,
+      margemTopo,
+      pathLogo,
+      folha,
+      cancelada,
+      textoRodape,
+      continuacao: pendentes
+    });
   }
 }
